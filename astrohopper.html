@@ -329,9 +329,13 @@ input[type=submit] { width:10mm;}
         <input class="dso_selector" id="P_checked"  type="checkbox" checked="checked" /><label for="P_checked"  class="tr">Planets</label>
     </td>
     <td>
-        <input class="dso_selector" id="Ca_checked" type="checkbox" checked="checked" /><label for="Ca_checked" class="tr">Constellations</label>
+        <input class="dso_selector" id="Sp_checked" type="checkbox" checked="checked" /><label for="Sp_checked" class="tr">Spacecraft</label>
     </td>
 </tr>
+<tr>
+    <td>
+        <input class="dso_selector" id="Ca_checked" type="checkbox" checked="checked" /><label for="Ca_checked" class="tr">Constellations</label>
+    </td>
 <tr>
     <td>
         <input class="dso_selector" id="qs_hide_2" type="checkbox" checked="checked" onchange="showOnStartup(this.checked,2);" /><label for="qs_hide_2" class="tr">Show Tutorial</label>
@@ -391,6 +395,30 @@ vsop87a_full = vsop87a_xsmall;
 vsop87a_full_velocities = vsop87a_milli_velocities;
 </script>
 <script src="jsdb.js"></script>
+<script src="spacecraft.js"></script>
+<script src="artemis_trajectory.js"></script>
+<script>
+// Initialize Artemis II tracking with live JPL data
+(function initSpacecraft() {
+    // Register Artemis II with JPL ID for live tracking
+    const artemis = SpacecraftTracker.register('artemisII', {
+        name: 'Artemis II (Orion)',
+        jplId: '-1024',
+        color: '#00ffff',
+        // Fallback trajectory data if JPL fetch fails
+        trajectory: (typeof SC_TRAJECTORY !== 'undefined') ? SC_TRAJECTORY : null,
+        missionStart: (typeof MISSION_START_DATE !== 'undefined') ? 
+            MISSION_START_DATE.replace('A.D. ', '') : null,
+        showTrail: true,
+        useJPL: true  // Prefer live JPL data
+    });
+    
+    // Start auto-updating from JPL every 5 minutes
+    SpacecraftTracker.startAutoUpdate('artemisII', 5 * 60 * 1000);
+    
+    console.log('Artemis II tracking initialized (JPL live + trajectory fallback)');
+})();
+</script>
 <script>
 
 var g_original = null;
@@ -413,7 +441,8 @@ var global_show_obj = {
 	'Ga':true,
 	'Ne':true,
    	'P': true,
-    'U': true
+    'U': true,
+    'Sp': true
 };
 
 var global_night_style = {
@@ -1316,10 +1345,76 @@ function updateDebugTime(v)
 
 }
 
+// Render spacecraft from SpacecraftTracker
+function plotSpacecraft(camRays) {
+    if (!global_show_obj.Sp || typeof SpacecraftTracker === 'undefined') return [];
+    
+    const now = new Date();
+    const spacecraft = SpacecraftTracker.getAllAsStars(now);
+    const positions = [];
+    
+    for (const sc of spacecraft) {
+        // Plot trail first (behind the spacecraft)
+        const trail = SpacecraftTracker.getTrail(sc._scId);
+        if (trail.length > 1) {
+            context.strokeStyle = sc.color || '#00ffff';
+            context.lineWidth = 1;
+            context.globalAlpha = 0.5;
+            context.beginPath();
+            let started = false;
+            for (const pt of trail) {
+                const pos = projectToCamera(pt.ra, pt.dec, camRays, false);
+                if (pos) {
+                    const px = pos.x * canvas.width;
+                    const py = pos.y * canvas.height;
+                    if (!started) {
+                        context.moveTo(px, py);
+                        started = true;
+                    } else {
+                        context.lineTo(px, py);
+                    }
+                }
+            }
+            context.stroke();
+            context.globalAlpha = 1.0;
+        }
+        
+        // Plot spacecraft position
+        const pos = projectToCamera(sc.RA, sc.DE, camRays);
+        if (pos) {
+            const px = pos.x * canvas.width;
+            const py = pos.y * canvas.height;
+            
+            // Draw spacecraft marker (diamond shape)
+            context.fillStyle = sc.color || '#00ffff';
+            context.strokeStyle = sc.color || '#00ffff';
+            context.lineWidth = 2;
+            context.beginPath();
+            context.moveTo(px, py - 8);
+            context.lineTo(px + 6, py);
+            context.lineTo(px, py + 8);
+            context.lineTo(px - 6, py);
+            context.closePath();
+            context.stroke();
+            context.fill();
+            
+            // Draw name
+            context.font = largeF('Sans', 4);
+            context.textAlign = 'left';
+            context.textBaseline = 'middle';
+            context.fillText(sc.name, px + 10, py);
+            
+            positions.push({ x: px, y: py, index: -1, name: sc.name, _scId: sc._scId });
+        }
+    }
+    
+    return positions;
+}
+
 function validAlignType(t)
 {
     if(!global_align_on_dso)
-        return t=='S' || t=='P';
+        return t=='S' || t=='P' || t=='Sp';
     return t!='Ca';
 }
 
@@ -1397,6 +1492,13 @@ function plotStars()
 	else if(global_use_gyro) {
 		plotCross();
 	}
+	
+	// Render spacecraft (Artemis II, etc.)
+	var scPositions = plotSpacecraft(camRays);
+	for (var i = 0; i < scPositions.length; i++) {
+		global_targets_list.push(scPositions[i]);
+	}
+	
 	plotLines(camRays);
 	plotAltAz(camRays[2]);
 	var passed = Date.now() - start;
@@ -2377,6 +2479,7 @@ function setupConfigurableElements()
     configureCheckboxOption('align_dso_checked',false,(v) => { global_align_on_dso = v; });
     configureCheckboxOption('show_star_names_checked',true,(v) => { global_show_star_names = v; });
     configureCheckboxOption('P_checked',true,(v) => { global_show_obj.P = v; });
+    configureCheckboxOption('Sp_checked',true,(v) => { global_show_obj.Sp = v; });
     configureCheckboxOption('Oc_checked',true,(v) => { global_show_obj.Oc = v; });
     configureCheckboxOption('Gc_checked',true,(v) => { global_show_obj.Gc = v; });
     configureCheckboxOption('Ga_checked',true,(v) => { global_show_obj.Ga = v; });

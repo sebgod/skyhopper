@@ -1639,6 +1639,14 @@ function showpos(position)
 	formatLatLon("lat",gdata.lat,'N','S');
 	formatLatLon("lon",gdata.lon,'E','W');
 	document.getElementById("gps").style.display='none';
+	
+	// Update spacecraft tracker with new location and refetch
+	if (typeof SpacecraftTracker !== 'undefined') {
+		SpacecraftTracker.setObserverLocation(gdata.lat, gdata.lon);
+		SpacecraftTracker.updateFromJPL('artemisII').catch(function(err) {
+			console.warn('Spacecraft position update failed:', err);
+		});
+	}
 }
 
 
